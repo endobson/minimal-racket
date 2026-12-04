@@ -70,6 +70,12 @@ http_file(
   integrity = "sha256-vVY+O5ZNs0G8QYdYia3aqNh1UuS/YrTlDHVuWm8aPVA="
 )
 
+http_file(
+  name = "racket_minimal_x86_64_9_3_linux",
+  urls = ["https://download.racket-lang.org/releases/9.3/installers/racket-minimal-9.3-x86_64-linux-buster-cs.tgz"],
+  integrity = "sha256-j0abfpNkX8h2WURw2IR3Wq//doj1MP04voc/tExxymo="
+)
+
 register_toolchains(
   '@minimal_racket//:osx_racket_bootstrap_toolchain',
   '@minimal_racket//:linux_racket_bootstrap_toolchain',

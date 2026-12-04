@@ -2,8 +2,8 @@ racket_src_file_extensions = [".rkt"]
 racket_zo_file_extensions = [".zo"]
 
 RacketInfo = provider(fields=["zos", "links", "data"])
-racket_bootstrap_toolchain_type = "@minimal_racket//:racket_bootstrap_toolchain"
-racket_toolchain_type = "@minimal_racket//:racket_toolchain"
+racket_bootstrap_toolchain_type = Label("//:racket_bootstrap_toolchain")
+racket_toolchain_type = Label("//:racket_toolchain")
 
 # Implementation of racket_binary and racket_test rules
 def _bin_impl(ctx):
@@ -353,24 +353,24 @@ racket_collection = rule(
 racket_bootstrap_toolchain = rule(
   implementation = _racket_bootstrap_toolchain_impl,
   attrs = {
-    'exec_core_racket': attr.label(mandatory=True, cfg="host"),
+    'exec_core_racket': attr.label(mandatory=True, cfg="exec"),
     'exec_racket_bin':
         attr.label(mandatory=True, executable=True, allow_files=True,
-                   cfg="host"),
+                   cfg="exec"),
   }
 )
 
 racket_toolchain = rule(
   implementation = _racket_toolchain_impl,
   attrs = {
-    'exec_core_racket': attr.label(mandatory=True, cfg="host"),
+    'exec_core_racket': attr.label(mandatory=True, cfg="exec"),
     'exec_racket_bin':
         attr.label(mandatory=True, executable=True, allow_files=True,
-                   cfg="host"),
+                   cfg="exec"),
     'target_core_racket': attr.label(mandatory=True, cfg="target"),
     'target_racket_bin':
         attr.label(mandatory=True, executable=True, allow_files=True,
                    cfg="target"),
-    'bazel_tools': attr.label(mandatory=True, cfg="host"),
+    'bazel_tools': attr.label(mandatory=True, cfg="exec"),
   }
 )

@@ -14,33 +14,21 @@
    - macOS (`osx/v8.0`) is updated separately.
 
 3. **Generate `linux/v<VER>/files.bzl`**:
-   - If `racket` is already available, run `updating/extract-files.rkt <tarball>` and append the `BINARIES` section (`["bin/racket", "bin/raco"]`).
-   - Otherwise, generate `linux/v<VER>/files.bzl` without an existing Racket installation:
-     ```bash
-     {
-       echo 'ZOS = ['
-       tar tzf /path/to/racket-minimal-<VER>-x86_64-linux-buster-cs.tgz | grep '\.zo$' | sed 's|^racket/||; s|.*|"&",|'
-       echo ']'
-       echo ''
-       echo 'BINARIES = ['
-       echo '"bin/racket",'
-       echo '"bin/raco",'
-       echo ']'
-     } > linux/v<VER>/files.bzl
-     ```
+   ```bash
+   ./updating/extract-files.sh /path/to/racket-minimal-<VER>-x86_64-linux-buster-cs.tgz > linux/v<VER>/files.bzl
+   ```
+   (macOS releases may also require adding `.dylib` entries to `BINARIES`.)
 
 4. **Update toolchains in the root `BUILD` file**:
    - Update all four Linux toolchain targets (`linux_racket_bootstrap_toolchain_impl`, `linux_linux_racket_toolchain_impl`, `osx_linux_racket_toolchain_impl`, `linux_osx_racket_toolchain_impl`) to reference `//linux/v<VER>:racket-src-linux` and `//linux/v<VER>:bin/racket`.
 
 5. **Verify**:
    ```bash
-   bazel build //linux/v<VER>:all //build_rules:all //examples/...
-   bazel test --build_tests_only //...
+   bazel build //...
+   bazel test //...
    ./bazel-bin/linux/v<VER>/bin/racket --version
    ```
-   - Note: `MODULE.bazel.lock` uses Bazel 9's lockfile version 26; pass `--lockfile_mode=off` when running with Bazel 8.
-   - Avoid unfiltered `bazel build //...` or `bazel test //...` (without `--build_tests_only`), as legacy version directories (`//linux/v8.0`, `//osx/v8.0`) fail to fetch upstream due to 404s on `download.racket-lang.org`.
 
 6. **Update downstream consumers (e.g., `yaspl2`)**:
-   - Update both `http_archive(name = "minimal_racket", ...)` (commit SHA, `strip_prefix`, `integrity`) and the matching `http_file(name = "racket_minimal_x86_64_<VER>_linux", ...)` in the downstream `MODULE.bazel`.
-   - Before merging into `endobson/minimal-racket`, you can verify downstream builds against an un-upstreamed commit by placing `<COMMIT_SHA>.tar.gz` in a local directory and passing `--distdir=<dir>` to Bazel.
+   - Update `archive_override(module_name = "minimal_racket", ...)` (`urls`, `strip_prefix`, and `integrity`) in the downstream `MODULE.bazel`.
+   - Before merging into `endobson/minimal-racket`, you can test un-upstreamed changes downstream using `--override_module=minimal_racket=/path/to/minimal-racket` or by placing `<COMMIT_SHA>.tar.gz` in a local directory and passing `--distdir=<dir>`.

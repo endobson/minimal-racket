@@ -1,7 +1,7 @@
 package(
   default_visibility = ["//visibility:public"],
 )
-exports_files(["releases.bzl", "racket.bzl"])
+exports_files(["racket.bzl"])
 
 load(":racket.bzl", "racket_bootstrap_toolchain", "racket_toolchain")
 
@@ -60,8 +60,8 @@ racket_toolchain(
 toolchain(
     name = "osx_racket_bootstrap_toolchain",
     exec_compatible_with = [
-        "@@platforms//os:osx",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:osx",
+        "@platforms//cpu:x86_64",
     ],
     toolchain = ":osx_racket_bootstrap_toolchain_impl",
     toolchain_type = ":racket_bootstrap_toolchain",
@@ -70,8 +70,8 @@ toolchain(
 toolchain(
     name = "linux_racket_bootstrap_toolchain",
     exec_compatible_with = [
-        "@@platforms//os:linux",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
     ],
     toolchain = ":linux_racket_bootstrap_toolchain_impl",
     toolchain_type = ":racket_bootstrap_toolchain",
@@ -80,12 +80,12 @@ toolchain(
 toolchain(
     name = "osx_osx_racket_toolchain",
     exec_compatible_with = [
-        "@@platforms//os:osx",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:osx",
+        "@platforms//cpu:x86_64",
     ],
     target_compatible_with = [
-        "@@platforms//os:osx",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:osx",
+        "@platforms//cpu:x86_64",
     ],
     toolchain = ":osx_osx_racket_toolchain_impl",
     toolchain_type = ":racket_toolchain",
@@ -94,12 +94,12 @@ toolchain(
 toolchain(
     name = "linux_linux_racket_toolchain",
     exec_compatible_with = [
-        "@@platforms//os:linux",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
     ],
     target_compatible_with = [
-        "@@platforms//os:linux",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
     ],
     toolchain = ":linux_linux_racket_toolchain_impl",
     toolchain_type = ":racket_toolchain",
@@ -108,12 +108,12 @@ toolchain(
 toolchain(
     name = "osx_linux_racket_toolchain",
     exec_compatible_with = [
-        "@@platforms//os:osx",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:osx",
+        "@platforms//cpu:x86_64",
     ],
     target_compatible_with = [
-        "@@platforms//os:linux",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
     ],
     toolchain = ":osx_linux_racket_toolchain_impl",
     toolchain_type = ":racket_toolchain",
@@ -122,12 +122,12 @@ toolchain(
 toolchain(
     name = "linux_osx_racket_toolchain",
     exec_compatible_with = [
-        "@@platforms//os:linux",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
     ],
     target_compatible_with = [
-        "@@platforms//os:osx",
-        "@@platforms//cpu:x86_64",
+        "@platforms//os:osx",
+        "@platforms//cpu:x86_64",
     ],
     toolchain = ":linux_osx_racket_toolchain_impl",
     toolchain_type = ":racket_toolchain",

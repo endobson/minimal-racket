@@ -136,40 +136,92 @@
 
 (define-namespace-anchor anchor)
 
+(define (compile-with-env base-dir collection-links src-display-path abs-src-path abs-out-path)
+  (parameterize ([current-namespace (make-empty-namespace)]
+                 [current-load-relative-directory base-dir]
+                 [current-write-relative-directory base-dir]
+                 [current-library-collection-links collection-links])
+    (namespace-attach-module (namespace-anchor->namespace anchor) 'racket)
+    (with-module-reading-parameterization
+      (lambda ()
+        (call-with-input-file abs-src-path
+          (lambda (in)
+            (port-count-lines! in)
+            (define stx (read-syntax src-display-path in))
+            (unless (eof-object? (read-syntax src-display-path in))
+              (error 'compile "More than one object"))
+            (call-with-output-file abs-out-path
+              (lambda (out)
+                (write (compile-syntax (check-module-form stx 'unused src-display-path)) out)))))))))
+
 (define (run-single-compile args)
-  (define collection-links #f)
+  (define link-entries '())
+  (define zo-entries '())
+  (define data-entries '())
   (define source-path #f)
   (define output-path #f)
+  (define output-rel-path #f)
 
   (command-line
     #:argv args
     #:once-each
     [("--links") links "Link files"
-     (set! collection-links
-           (cons #f (map path->complete-path (read (open-input-string links)))))]
+     (set! link-entries (read (open-input-string links)))]
+    [("--zo_files") zos "Dependency zo files"
+     (set! zo-entries (read (open-input-string zos)))]
+    [("--data_files") data "Compile-time data files"
+     (set! data-entries (read (open-input-string data)))]
     [("--source_file") path "Source file path"
      (set! source-path (build-path path))]
     [("--output_file") path "Output file path"
-     (set! output-path (build-path path))])
+     (set! output-path (build-path path))]
+    [("--output_rel_path") path "Root-relative output file path"
+     (set! output-rel-path (build-path path))])
 
-  (define output-base-dir (basename (basename (path->complete-path output-path))))
+  (define abs-source-path (path->complete-path source-path))
+  (define abs-output-path (path->complete-path output-path))
 
-  (parameterize ([current-namespace (make-empty-namespace)]
-                 [current-load-relative-directory output-base-dir]
-                 [current-write-relative-directory output-base-dir]
-                 [current-library-collection-links collection-links])
-    (namespace-attach-module (namespace-anchor->namespace anchor) 'racket)
-    (with-module-reading-parameterization
-      (lambda ()
-        (call-with-input-file source-path
-          (lambda (in)
-            (port-count-lines! in)
-            (define stx (read-syntax source-path in))
-            (unless (eof-object? (read-syntax source-path in))
-              (error 'compile "More than one object"))
-            (call-with-output-file output-path
-              (lambda (out)
-                (write (compile-syntax (check-module-form stx 'unused source-path)) out)))))))))
+  (cond
+    [(null? data-entries)
+     (define collection-links
+       (cons #f (map (lambda (entry) (path->complete-path (cadr entry))) link-entries)))
+     (define output-base-dir (basename (basename abs-output-path)))
+     (compile-with-env output-base-dir collection-links source-path abs-source-path abs-output-path)]
+    [else
+     (define (resolve-entries entries)
+       (for/list ([entry (in-list entries)])
+         (list (build-path (car entry))
+               (path->complete-path (cadr entry)))))
+     (define abs-link-entries (resolve-entries link-entries))
+     (define abs-zo-entries (resolve-entries zo-entries))
+     (define abs-data-entries (resolve-entries data-entries))
+     (define tmp-root (make-temporary-file "racket-compile-~a" 'directory))
+     (dynamic-wind
+       void
+       (lambda ()
+         (define (stage-entry entry)
+           (define rel (car entry))
+           (define abs-actual (cadr entry))
+           (define dst (build-path tmp-root rel))
+           (make-parent-directory* dst)
+           (unless (or (file-exists? dst) (directory-exists? dst) (link-exists? dst))
+             (make-file-or-directory-link abs-actual dst))
+           dst)
+         (define staged-links (map stage-entry abs-link-entries))
+         (for-each stage-entry abs-zo-entries)
+         (for-each stage-entry abs-data-entries)
+         (define staged-collection-links (cons #f staged-links))
+         (define staged-output-base-dir
+           (basename (basename (build-path tmp-root output-rel-path))))
+         (make-directory* staged-output-base-dir)
+         (parameterize ([current-directory tmp-root])
+           (compile-with-env staged-output-base-dir
+                             staged-collection-links
+                             source-path
+                             abs-source-path
+                             abs-output-path)))
+       (lambda ()
+         (delete-directory/files tmp-root #:must-exist? #f)))]))
 
 (module* main #f
   (let ([args (current-command-line-arguments)])

@@ -1,9 +1,37 @@
 racket_src_file_extensions = [".rkt"]
 racket_zo_file_extensions = [".zo"]
 
-RacketInfo = provider(fields=["zos", "links", "data"])
+RacketInfo = provider(fields=["zos", "links", "data_by_phase"])
 racket_bootstrap_toolchain_type = Label("//:racket_bootstrap_toolchain")
 racket_toolchain_type = Label("//:racket_toolchain")
+
+def _merge_data_by_phase(shifted_infos, direct_data={}):
+  by_phase = {}
+  for shift, infos in shifted_infos:
+    if shift == None:
+      continue
+    for info in infos:
+      for phase, data_depset in info.data_by_phase.items():
+        target_phase = phase + shift
+        if target_phase not in by_phase:
+          by_phase[target_phase] = []
+        by_phase[target_phase].append(data_depset)
+
+  for phase, data_depset in direct_data.items():
+    if data_depset != None:
+      if phase not in by_phase:
+        by_phase[phase] = []
+      by_phase[phase].append(data_depset)
+
+  return {p: depset(transitive=depsets) for p, depsets in by_phase.items()}
+
+def _root_relative_path(f):
+  if f.root.path and f.path.startswith(f.root.path + "/"):
+    return f.path[len(f.root.path) + 1:]
+  return f.path
+
+def _format_staged_entry(f):
+  return '("%s" "%s")' % (_root_relative_path(f), f.path)
 
 # Implementation of racket_binary and racket_test rules
 def _bin_impl(ctx):
@@ -11,6 +39,11 @@ def _bin_impl(ctx):
   script_path = ctx.file.main_module.short_path
 
   link_files = depset(transitive=[dep[RacketInfo].links for dep in ctx.attr.deps])
+  phase0_data = [
+    dep[RacketInfo].data_by_phase[0]
+    for dep in ctx.attr.deps
+    if 0 in dep[RacketInfo].data_by_phase
+  ]
 
   link_file_expression = "(let ([cur (current-directory)]) (current-library-collection-links (list #f "
   for link_file in link_files.to_list():
@@ -48,37 +81,73 @@ def _bin_impl(ctx):
             toolchain.target_core_racket.files,
             depset(transitive=[dep.files for dep in ctx.attr.data]),
             depset(transitive=[dep[RacketInfo].zos for dep in ctx.attr.deps]),
-            depset(transitive=[dep[RacketInfo].links for dep in ctx.attr.deps]),
-            depset(transitive=[dep[RacketInfo].data for dep in ctx.attr.deps]),
+            link_files,
+            depset(transitive=phase0_data),
           ],
         ),
       )
     ),
   ]
 
-def racket_compile(ctx, src_file, dep_infos, data_deps=depset(), compile_data_deps=depset()):
+def racket_compile(
+    ctx,
+    src_file,
+    dep_infos = [],
+    for_syntax_dep_infos = [],
+    for_template_dep_infos = [],
+    for_label_dep_infos = [],
+    data_deps = None,
+    for_syntax_data_deps = None,
+    compile_data_deps = None):
   src_name = src_file.basename
   if (not(src_name.endswith(".rkt"))):
     fail("Source file must end in .rkt")
 
   toolchain = ctx.toolchains[racket_toolchain_type]
-  bazel_tool_links = toolchain.bazel_tools[RacketInfo].links.to_list()
+  bazel_tools_info = toolchain.bazel_tools[RacketInfo]
+  bazel_tool_links = bazel_tools_info.links.to_list()
   if (len(bazel_tool_links) != 1):
     fail("Only expecting one link in tools")
   bazel_tool_link = bazel_tool_links[0]
+  bazel_tools_phase0_data = bazel_tools_info.data_by_phase.get(0, depset())
 
   output_zo = ctx.actions.declare_file("compiled/%s_rkt.zo" % src_name[:-4], sibling=src_file)
 
-  dependency_zos = depset(transitive=[info.zos for info in dep_infos])
-  dependency_links = depset(transitive=[info.links for info in dep_infos])
-  dependency_data = depset(transitive=[info.data for info in dep_infos])
+  all_dep_infos = (
+    dep_infos +
+    for_syntax_dep_infos +
+    for_template_dep_infos +
+    for_label_dep_infos
+  )
+  dependency_zos = depset(transitive=[info.zos for info in all_dep_infos])
+  dependency_links = depset(transitive=[info.links for info in all_dep_infos])
+
+  dep_data_by_phase = _merge_data_by_phase([
+    (0, dep_infos),
+    (1, for_syntax_dep_infos),
+    (-1, for_template_dep_infos),
+    (None, for_label_dep_infos),
+  ])
+  compile_data_list = [d for p, d in dep_data_by_phase.items() if p >= 1]
+  if for_syntax_data_deps != None:
+    compile_data_list.append(for_syntax_data_deps)
+  if compile_data_deps != None:
+    compile_data_list.append(compile_data_deps)
+  compile_data = depset(transitive=compile_data_list)
 
   file_args = ctx.actions.args()
   file_args.add("--links")
-  file_args.add_joined(dependency_links, format_each='"%s"', join_with=" ", format_joined="(%s)",
-                       omit_if_empty=False)
+  file_args.add_joined(dependency_links, map_each=_format_staged_entry, join_with=" ",
+                       format_joined="(%s)", omit_if_empty=False)
+  file_args.add("--zo_files")
+  file_args.add_joined(dependency_zos, map_each=_format_staged_entry, join_with=" ",
+                       format_joined="(%s)", omit_if_empty=False)
+  file_args.add("--data_files")
+  file_args.add_joined(compile_data, map_each=_format_staged_entry, join_with=" ",
+                       format_joined="(%s)", omit_if_empty=False)
   file_args.add_all(["--source_file", src_file])
   file_args.add_all(["--output_file", output_zo])
+  file_args.add_all(["--output_rel_path", _root_relative_path(output_zo)])
 
   args_file = ctx.actions.declare_file("%s.args" % src_name, sibling=src_file)
   file_args.set_param_file_format('multiline')
@@ -101,16 +170,18 @@ def racket_compile(ctx, src_file, dep_infos, data_deps=depset(), compile_data_de
       transitive = [
         dependency_zos,
         dependency_links,
-        dependency_data,
-        data_deps,
-        compile_data_deps,
-        toolchain.exec_core_racket.files,
-        toolchain.bazel_tools[RacketInfo].zos,
-        toolchain.bazel_tools[RacketInfo].links,
-        toolchain.bazel_tools[RacketInfo].data,
+        compile_data,
       ],
     ),
-    tools = [toolchain.exec_racket_bin],
+    tools = depset(
+      direct = [toolchain.exec_racket_bin],
+      transitive = [
+        toolchain.exec_core_racket.files,
+        bazel_tools_info.zos,
+        bazel_tools_info.links,
+        bazel_tools_phase0_data,
+      ],
+    ),
     outputs=[output_zo],
     execution_requirements = {
       "supports-workers" : "1",
@@ -126,7 +197,18 @@ def racket_compile(ctx, src_file, dep_infos, data_deps=depset(), compile_data_de
         transitive = [dependency_zos],
       ),
       links = dependency_links,
-      data = depset(transitive=[dependency_data, data_deps]),
+      data_by_phase = _merge_data_by_phase(
+        [
+          (0, dep_infos),
+          (1, for_syntax_dep_infos),
+          (-1, for_template_dep_infos),
+          (None, for_label_dep_infos),
+        ],
+        direct_data = {
+          0: data_deps,
+          1: for_syntax_data_deps,
+        },
+      ),
     ),
   ]
 
@@ -139,11 +221,26 @@ def _lib_impl(ctx):
   if (not(src_file.basename.rpartition(".rkt")[0] == ctx.label.name)):
     fail("Source file must match rule name", "srcs")
 
+  data_deps = (
+    depset(transitive = [dep.files for dep in ctx.attr.data])
+    if ctx.attr.data
+    else None
+  )
+  for_syntax_data_deps = (
+    depset(transitive = [dep.files for dep in ctx.attr.for_syntax_data])
+    if ctx.attr.for_syntax_data
+    else None
+  )
+
   [output_zo, racket_info] = racket_compile(
     ctx,
     src_file = src_file,
-    data_deps = depset(transitive = [dep.files for dep in ctx.attr.data]),
-    dep_infos = [dep[RacketInfo] for dep in ctx.attr.deps]
+    data_deps = data_deps,
+    for_syntax_data_deps = for_syntax_data_deps,
+    dep_infos = [dep[RacketInfo] for dep in ctx.attr.deps],
+    for_syntax_dep_infos = [dep[RacketInfo] for dep in ctx.attr.for_syntax_deps],
+    for_template_dep_infos = [dep[RacketInfo] for dep in ctx.attr.for_template_deps],
+    for_label_dep_infos = [dep[RacketInfo] for dep in ctx.attr.for_label_deps],
   )
 
   return [
@@ -210,8 +307,8 @@ def _bootstrap_lib_impl(ctx):
     RacketInfo(
       zos = depset([output_zo]),
       links = depset(),
-      data = depset(),
-    )
+      data_by_phase = {},
+    ),
   ]
 
 def _collection_impl(ctx):
@@ -232,21 +329,29 @@ def _collection_impl(ctx):
       content = "((\"%s\" \".\"))" % collection_name,
     )
 
+  dep_infos = [dep[RacketInfo] for dep in ctx.attr.deps]
+
   return [
     DefaultInfo(
       files = depset([output_links]),
     ),
     RacketInfo(
-      zos = depset(
-        transitive = [dep[RacketInfo].zos for dep in ctx.attr.deps]
-      ),
+      zos = depset(transitive=[i.zos for i in dep_infos]),
       links = depset(
         direct = [output_links],
-        transitive = [dep[RacketInfo].links for dep in ctx.attr.deps]
+        transitive = [i.links for i in dep_infos],
       ),
-      data = depset(
-        transitive = [dep[RacketInfo].data for dep in ctx.attr.deps]
-      ),
+      data_by_phase = _merge_data_by_phase([(0, dep_infos)]),
+    ),
+  ]
+
+def _phase_shift_impl(ctx):
+  dep_infos = [dep[RacketInfo] for dep in ctx.attr.deps]
+  return [
+    RacketInfo(
+      zos = depset(transitive=[i.zos for i in dep_infos]),
+      links = depset(transitive=[i.links for i in dep_infos]),
+      data_by_phase = _merge_data_by_phase([(ctx.attr.shift, dep_infos)]),
     ),
   ]
 
@@ -291,7 +396,19 @@ _racket_lib_attrs = {
   "data": attr.label_list(
     allow_files=True,
   ),
+  "for_syntax_data": attr.label_list(
+    allow_files=True,
+  ),
   "deps": attr.label_list(
+    providers = [RacketInfo],
+  ),
+  "for_syntax_deps": attr.label_list(
+    providers = [RacketInfo],
+  ),
+  "for_template_deps": attr.label_list(
+    providers = [RacketInfo],
+  ),
+  "for_label_deps": attr.label_list(
     providers = [RacketInfo],
   ),
 }
@@ -310,6 +427,16 @@ _racket_collection_attrs = {
   ),
   "collection_name": attr.string(),
   "root_directory": attr.string(),
+}
+
+_racket_phase_shift_attrs = {
+  "deps": attr.label_list(
+    providers = [RacketInfo],
+    mandatory = True,
+  ),
+  "shift": attr.int(
+    mandatory = True,
+  ),
 }
 
 _racket_bundle_attrs = {
@@ -348,6 +475,11 @@ bootstrap_racket_library = rule(
 racket_collection = rule(
   implementation = _collection_impl,
   attrs = _racket_collection_attrs,
+)
+
+racket_phase_shift = rule(
+  implementation = _phase_shift_impl,
+  attrs = _racket_phase_shift_attrs,
 )
 
 racket_bootstrap_toolchain = rule(

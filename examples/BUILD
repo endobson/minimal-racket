@@ -1,5 +1,5 @@
 load("@minimal_racket//:racket.bzl",
-     "racket_binary", "racket_library", "racket_test")
+     "racket_binary", "racket_library", "racket_phase_shift", "racket_test")
 
 racket_library(
     name = "lib1",
@@ -57,4 +57,100 @@ racket_test(
         ":data-example"
     ],
     data = ["test-data2"],
+)
+
+racket_library(
+    name = "runtime-data-lib",
+    srcs = ["runtime-data-lib.rkt"],
+    data = ["test-data1"],
+)
+
+racket_library(
+    name = "for-syntax-macro-lib",
+    srcs = ["for-syntax-macro-lib.rkt"],
+    for_syntax_deps = [":runtime-data-lib"],
+)
+
+racket_library(
+    name = "for-syntax-example",
+    srcs = ["for-syntax-example.rkt"],
+    deps = [":for-syntax-macro-lib"],
+)
+
+racket_test(
+    name = "for-syntax-example_test",
+    main_module = "for-syntax-example.rkt",
+    deps = [":for-syntax-example"],
+)
+
+racket_library(
+    name = "template-helper",
+    srcs = ["template-helper.rkt"],
+    for_template_deps = [":runtime-data-lib"],
+)
+
+racket_library(
+    name = "template-macro-lib",
+    srcs = ["template-macro-lib.rkt"],
+    for_syntax_deps = [":template-helper"],
+)
+
+racket_library(
+    name = "template-example",
+    srcs = ["template-example.rkt"],
+    deps = [":template-macro-lib"],
+)
+
+racket_test(
+    name = "template-example_test",
+    main_module = "template-example.rkt",
+    deps = [":template-example"],
+)
+
+racket_library(
+    name = "for-syntax-data-lib",
+    srcs = ["for-syntax-data-lib.rkt"],
+    for_syntax_data = ["test-data1"],
+)
+
+racket_library(
+    name = "for-syntax-data-example",
+    srcs = ["for-syntax-data-example.rkt"],
+    deps = [":for-syntax-data-lib"],
+)
+
+racket_test(
+    name = "for-syntax-data-example_test",
+    main_module = "for-syntax-data-example.rkt",
+    deps = [":for-syntax-data-example"],
+)
+
+racket_phase_shift(
+    name = "runtime-data-lib-for-meta2",
+    shift = 2,
+    deps = [":runtime-data-lib"],
+)
+
+racket_library(
+    name = "meta2-example",
+    srcs = ["meta2-example.rkt"],
+    deps = [":runtime-data-lib-for-meta2"],
+)
+
+racket_test(
+    name = "meta2-example_test",
+    main_module = "meta2-example.rkt",
+    deps = [":meta2-example"],
+)
+
+racket_library(
+    name = "for-label-example",
+    srcs = ["for-label-example.rkt"],
+    for_label_deps = [":runtime-data-lib"],
+)
+
+racket_test(
+    name = "for-label-example_test",
+    main_module = "for-label-example.rkt",
+    deps = [":for-label-example"],
 )

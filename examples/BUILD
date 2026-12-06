@@ -154,3 +154,39 @@ racket_test(
     main_module = "for-label-example.rkt",
     deps = [":for-label-example"],
 )
+
+racket_library(
+    name = "collection-for-syntax-example",
+    srcs = ["collection-for-syntax-example.rkt"],
+    for_syntax_deps = ["//examples/foo-collection:foo-data-collection"],
+)
+
+racket_test(
+    name = "collection-for-syntax-example_test",
+    main_module = "collection-for-syntax-example.rkt",
+    deps = [":collection-for-syntax-example"],
+)
+
+genrule(
+    name = "gen-test-data",
+    outs = ["generated-data.txt"],
+    cmd = "echo 'generated data' > $@",
+)
+
+racket_library(
+    name = "generated-data-lib",
+    srcs = ["generated-data-lib.rkt"],
+    data = [":gen-test-data"],
+)
+
+racket_library(
+    name = "generated-for-syntax-example",
+    srcs = ["generated-for-syntax-example.rkt"],
+    for_syntax_deps = [":generated-data-lib"],
+)
+
+racket_test(
+    name = "generated-for-syntax-example_test",
+    main_module = "generated-for-syntax-example.rkt",
+    deps = [":generated-for-syntax-example"],
+)

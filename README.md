@@ -4,12 +4,12 @@ Bazel Bzlmod rules and toolchains for compiling and running Racket code using of
 
 ## Repository Layout
 
-- `racket.bzl` — Starlark rules (`racket_library`, `racket_binary`, `racket_test`, `racket_collection`, `bootstrap_racket_library`) and toolchain rules (`racket_toolchain`, `racket_bootstrap_toolchain`).
+- `racket.bzl` — Starlark rules (`racket_library`, `racket_binary`, `racket_test`, `racket_collection`, `racket_phase_shift`, `bootstrap_racket_library`) and toolchain rules (`racket_toolchain`, `racket_bootstrap_toolchain`).
 - `BUILD` — Linux (`x86_64`) and macOS (`x86_64`) toolchain implementations and registrations (including cross-compilation pairs).
 - `MODULE.bazel` — Bzlmod module declaration (`bazel_dep` on `platforms`), `http_file` definitions for Minimal Racket release tarballs, and `register_toolchains(...)`.
 - `linux/v<ver>/` and `osx/v<ver>/` — Per-version `BUILD` and `files.bzl` targets extracting compiled `.zo` files and binaries.
 - `build_rules/` — Persistent Racket compiler worker (`racket-compiler.rkt`), built with `bootstrap_racket_library`.
-- `examples/` — Example libraries, collections, binaries, and tests (`//examples:test-example`, `//examples:data-example_test`).
+- `examples/` — Example libraries, collections, binaries, and tests (including phase-aware dependency, `define-runtime-path`, and `racket_phase_shift` tests).
 - `updating/` — Upgrade guide (`updating/updating.md`) and `files.bzl` generator (`updating/extract-files.sh`).
 
 ## Building and Testing
@@ -18,6 +18,24 @@ Bazel Bzlmod rules and toolchains for compiling and running Racket code using of
 bazel build //...
 bazel test //...
 ```
+
+## Phase-Indexed Dependencies
+
+`racket.bzl` tracks `data` files by Racket phase (`data_by_phase` in `RacketInfo`) while propagating `.zo` files and collection `links` across all phases:
+
+- **`racket_library` dependency attributes:**
+  - `deps` (shift `0`) — `(require ...)`
+  - `for_syntax_deps` (shift `+1`) — `(require (for-syntax ...))`
+  - `for_template_deps` (shift `-1`) — `(require (for-template ...))`
+  - `for_label_deps` (`None` / no data propagation) — `(require (for-label ...))`
+- **`racket_library` data attributes:**
+  - `data` — phase-`0` runtime assets (such as `define-runtime-path` inputs).
+  - `for_syntax_data` — phase-`1` assets read directly by the library's own `begin-for-syntax` / macro code.
+- **`racket_phase_shift(name, shift, deps)`:** Shifts `data_by_phase` keys of `deps` by an arbitrary integer `shift` (for example, `shift = 2` for `(require (for-meta 2 ...))`).
+
+Because Racket's module declarer resolves imported `.zo` headers and collection links across all phases at both compile time and runtime, `zos` and `links` propagate across every phase boundary. However, only phase `>= 1` `data` is passed to `RacketCompile` actions, and only phase `0` `data` is included in `racket_binary`/`racket_test` runtime runfiles. As a result, changing runtime-only `data` files does not invalidate phase-`0` `RacketCompile` actions, while runtime `data` from a `for_syntax_deps` (or `for-meta k`) library is automatically available during downstream compilation.
+
+When compile-time `data` is present, `build_rules/racket-compiler.rkt` stages dependency `.zo` files, collection link files, and compile-time `data` into a temporary merged root directory so `define-runtime-path` resolves identically to runfiles without leaking temporary paths into compiled `.zo` outputs.
 
 ## Using from Downstream Repositories (e.g., `yaspl2`)
 

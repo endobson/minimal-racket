@@ -189,6 +189,16 @@ def racket_compile(
     mnemonic = "RacketCompile",
   )
 
+  output_data_by_phase = dict(dep_data_by_phase)
+  for phase, direct in [(0, data_deps), (1, for_syntax_data_deps)]:
+    if direct != None:
+      if phase in output_data_by_phase:
+        output_data_by_phase[phase] = depset(
+          transitive = [output_data_by_phase[phase], direct],
+        )
+      else:
+        output_data_by_phase[phase] = direct
+
   return [
     output_zo,
     RacketInfo(
@@ -197,18 +207,7 @@ def racket_compile(
         transitive = [dependency_zos],
       ),
       links = dependency_links,
-      data_by_phase = _merge_data_by_phase(
-        [
-          (0, dep_infos),
-          (1, for_syntax_dep_infos),
-          (-1, for_template_dep_infos),
-          (None, for_label_dep_infos),
-        ],
-        direct_data = {
-          0: data_deps,
-          1: for_syntax_data_deps,
-        },
-      ),
+      data_by_phase = output_data_by_phase,
     ),
   ]
 
@@ -383,7 +382,7 @@ _racket_bin_attrs = {
     allow_files=True,
   ),
   "deps": attr.label_list(
-    allow_files=racket_zo_file_extensions
+    providers = [RacketInfo],
   ),
 }
 

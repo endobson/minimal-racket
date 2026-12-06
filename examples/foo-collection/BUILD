@@ -17,3 +17,17 @@ racket_collection(
     ],
     visibility = ["//visibility:public"],
 )
+
+racket_library(
+    name = "foo-data",
+    srcs = ["foo-data.rkt"],
+    data = ["foo-data.txt"],
+)
+
+racket_collection(
+    name = "foo-data-collection",
+    deps = [
+        ":foo-data",
+    ],
+    visibility = ["//visibility:public"],
+)

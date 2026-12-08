@@ -44,6 +44,12 @@ http_file(
 )
 
 http_file(
+  name = "racket_minimal_x86_64_9_3_osx",
+  urls = ["https://download.racket-lang.org/releases/9.3/installers/racket-minimal-9.3-x86_64-macosx-cs.tgz"],
+  integrity = "sha256-9CeUShPVMJfa1Y8m5idJt4g/+k5d1uhtzWIk4W5Xxq4="
+)
+
+http_file(
   name = "racket_minimal_x86_64_7_0_linux",
   urls = ["https://download.racket-lang.org/releases/7.0/installers/racket-minimal-7.0-x86_64-linux.tgz"],
   sha256 = "bc144c57717b05b2f92d8a53a26a2453f1d0430315ffe74800aab2f56f54a7f8"

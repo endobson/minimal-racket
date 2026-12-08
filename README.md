@@ -37,6 +37,13 @@ Because Racket's module declarer resolves imported `.zo` headers and collection 
 
 When compile-time `data` is present, `build_rules/racket-compiler.rkt` stages dependency `.zo` files, collection link files, and compile-time `data` into a temporary merged root directory so `define-runtime-path` resolves identically to runfiles without leaking temporary paths into compiled `.zo` outputs.
 
+## Implementation Notes
+
+- **Module declaration vs. instantiation across phases:** When loading a compiled module at runtime (e.g., `racket -u`), Racket's module declarer resolves `.zo` headers and collection links from `module-compiled-imports` across *all* phases (`0`, `for-syntax`, `for-template`, `for-label`, `for-meta k`), even though only phase `0` is instantiated. That is why `RacketInfo.zos` and `RacketInfo.links` accumulate across all phases while `data_by_phase` restricts runtime `data` to phase `0` and compile-time `data` to phases `>= 1`.
+- **Persistent worker invalidation:** Bazel's `supports-workers: 1` worker key hashes `tools` rather than `inputs`. In [`racket_compile`](racket.bzl), `toolchain.exec_core_racket.files` and `toolchain.bazel_tools` (`.zo`s, links, and phase-0 data) must remain in `tools` so Bazel restarts persistent workers whenever `build_rules/racket-compiler.rkt` or the exec toolchain changes.
+- **Staged `define-runtime-path` determinism:** During staged compilation in `build_rules/racket-compiler.rkt`, both `current-load-relative-directory` and `current-write-relative-directory` are parameterized to the temporary merged root directory (`make-temporary-file ... 'directory`, cleaned via `dynamic-wind`). This ensures `define-runtime-path` resolves against staged siblings without embedding temporary directory paths into `.zo` outputs.
+- **Cross-platform worker compatibility:** `build_rules/racket-compiler.rkt` runs on the active exec toolchain (`linux` or `osx`), so it must stick to APIs supported by the oldest active exec Racket version across platforms (for example, `(make-temporary-file ... 'directory)` instead of `make-temporary-directory`, which was added in Racket 8.4).
+
 ## Using from Downstream Repositories (e.g., `yaspl2`)
 
 Load this repository as a Bzlmod module via `bazel_dep` and `archive_override`:

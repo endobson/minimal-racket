@@ -190,3 +190,23 @@ racket_test(
     main_module = "generated-for-syntax-example.rkt",
     deps = [":generated-for-syntax-example"],
 )
+
+racket_library(
+    name = "reproducible-zo-test",
+    srcs = ["reproducible-zo-test.rkt"],
+    data = [
+        ":for-syntax-data-example",
+        ":for-syntax-data-lib",
+    ],
+    deps = [
+        "//build_rules:bazel-tools",
+    ],
+)
+
+racket_test(
+    name = "reproducible-zo-test_test",
+    main_module = "reproducible-zo-test.rkt",
+    deps = [
+        ":reproducible-zo-test",
+    ],
+)

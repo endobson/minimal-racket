@@ -9,6 +9,8 @@
   syntax/modread
   racket/match)
 
+(provide run-single-compile)
+
 (define (read-proto-varint port [allow-eof? #f])
   (cond
     [(eof-object? (peek-byte port))
@@ -154,6 +156,8 @@
               (lambda (out)
                 (write (compile-syntax (check-module-form stx 'unused src-display-path)) out)))))))))
 
+(define stage-collection-name "__bazel_racket_stage__")
+
 (define (run-single-compile args)
   (define link-entries '())
   (define zo-entries '())
@@ -195,14 +199,26 @@
      (define abs-link-entries (resolve-entries link-entries))
      (define abs-zo-entries (resolve-entries zo-entries))
      (define abs-data-entries (resolve-entries data-entries))
-     (define tmp-root (make-temporary-file "racket-compile-~a" 'directory))
+     (define tmp-root
+       (simplify-path (make-temporary-file "racket-compile-~a" 'directory) #t))
      (dynamic-wind
        void
        (lambda ()
+         ;; Stage under a dedicated collection subdirectory registered in a
+         ;; temporary links file so `racket/runtime-path` (`this-expression-source-file`
+         ;; -> `path->collects-relative`) encodes a deterministic
+         ;; `(collects #"__bazel_racket_stage__" ...)` fallback instead of a raw
+         ;; `(bytes->path #"/tmp/racket-compile-...")` literal in the `.zo`.
+         (define stage-root (build-path tmp-root stage-collection-name))
+         (make-directory* stage-root)
+         (define stage-links-file (build-path tmp-root "stage_links.rktd"))
+         (call-with-output-file stage-links-file
+           (lambda (out)
+             (write (list (list stage-collection-name stage-collection-name)) out)))
          (define (stage-entry entry)
            (define rel (car entry))
            (define abs-actual (cadr entry))
-           (define dst (build-path tmp-root rel))
+           (define dst (build-path stage-root rel))
            (make-parent-directory* dst)
            (unless (or (file-exists? dst) (directory-exists? dst) (link-exists? dst))
              (make-file-or-directory-link abs-actual dst))
@@ -210,11 +226,12 @@
          (define staged-links (map stage-entry abs-link-entries))
          (for-each stage-entry abs-zo-entries)
          (for-each stage-entry abs-data-entries)
-         (define staged-collection-links (cons #f staged-links))
+         (define staged-collection-links
+           (cons #f (append staged-links (list stage-links-file))))
          (define staged-output-base-dir
-           (basename (basename (build-path tmp-root output-rel-path))))
+           (basename (basename (build-path stage-root output-rel-path))))
          (make-directory* staged-output-base-dir)
-         (parameterize ([current-directory tmp-root])
+         (parameterize ([current-directory stage-root])
            (compile-with-env staged-output-base-dir
                              staged-collection-links
                              source-path
